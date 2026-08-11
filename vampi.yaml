@@ -1,0 +1,81 @@
+# VAmPI - IN SCOPE for the Noname/Akamai API Security sidecar.
+#
+# The noname-sensor: "true" tag appears TWICE, on purpose:
+#
+#   1. metadata.labels               -> on the DEPLOYMENT object.
+#      patch_add_to_all_deployments.sh selects deployments with this label.
+#      Missing it => "You have no deployments! Please make deployments to
+#      integrate with Noname system."
+#
+#   2. spec.template.metadata.labels -> on the PODS.
+#      What the sensor matches at runtime.
+#
+# Both are needed. Neither goes in spec.selector.matchLabels (immutable).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vampi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vampi
+  namespace: vampi
+  labels:
+    app: vampi
+    noname-sensor: "true"         # <<< REQUIRED. patch_add_to_all_deployments.sh
+                                  #     selects DEPLOYMENT objects by this label.
+                                  #     Without it the script reports
+                                  #     "You have no deployments!"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vampi                  # IMMUTABLE - do not add noname-sensor here
+  template:
+    metadata:
+      labels:
+        app: vampi
+        noname-sensor: "true"     # <<< POD label. THIS is what the sensor matches.
+    spec:
+      containers:
+        - name: vampi
+          image: erev0s/vampi:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5000
+          env:
+            - name: vulnerable    # 1 = vulnerable endpoints on, 0 = hardened
+              value: "1"
+            - name: tokentimetolive
+              value: "60"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vampi
+  namespace: vampi
+spec:
+  type: NodePort
+  selector:
+    app: vampi
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+      nodePort: 30500
